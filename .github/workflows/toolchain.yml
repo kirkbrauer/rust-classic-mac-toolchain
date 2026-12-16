@@ -1,0 +1,229 @@
+name: Toolchain
+
+# Builds the toolchain for each host from the commits in sources.env, tests that rustup can
+# install it and that it builds programs, and, when asked, publishes a release and the rustup
+# channel (the `dist` branch).
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a release and update the rustup channel
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: toolchain-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # macOS builds run on macOS 11 and later.
+  MACOSX_DEPLOYMENT_TARGET: '11.0'
+
+jobs:
+  setup:
+    runs-on: ubuntu-24.04
+    outputs:
+      date: ${{ steps.vars.outputs.date }}
+      llvm_rev: ${{ steps.vars.outputs.llvm_rev }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: vars
+        run: |
+          echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+          echo "llvm_rev=$(sed -n 's/^LLVM_REV=//p' sources.env)" >> "$GITHUB_OUTPUT"
+
+  # LLVM, clang and lld change rarely and take the longest: built once per commit and host,
+  # and kept in the cache.
+  llvm:
+    name: LLVM (${{ matrix.host }})
+    needs: setup
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { host: x86_64-unknown-linux-gnu, os: ubuntu-24.04, container: 'ubuntu:22.04' }
+          - { host: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm, container: 'ubuntu:22.04' }
+          - { host: aarch64-apple-darwin, os: macos-15, container: '' }
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 350
+    steps:
+      - name: Tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential clang lld git python3 python3-pip curl ca-certificates xz-utils zstd patch file
+          pip3 install cmake ninja meson
+      - name: Tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja meson
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: llvm-install
+          key: llvm-${{ matrix.host }}-${{ needs.setup.outputs.llvm_rev }}-${{ hashFiles('scripts/build-llvm.sh') }}
+      - name: Build LLVM
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sh scripts/fetch-sources.sh src llvm
+          if [ "$RUNNER_OS" = Linux ]; then
+            export CC=clang CXX=clang++ LLVM_CMAKE_ARGS=-DLLVM_USE_LINKER=lld
+          fi
+          sh scripts/build-llvm.sh src/llvm llvm-build llvm-install
+          df -h .
+
+  toolchain:
+    name: Toolchain (${{ matrix.host }})
+    needs: [setup, llvm]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { host: x86_64-unknown-linux-gnu, os: ubuntu-24.04, container: 'ubuntu:22.04' }
+          - { host: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm, container: 'ubuntu:22.04' }
+          - { host: aarch64-apple-darwin, os: macos-15, container: '' }
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 350
+    steps:
+      - name: Tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential clang lld git python3 python3-pip curl ca-certificates xz-utils zstd patch file \
+            pkg-config libssl-dev
+          pip3 install cmake ninja meson
+      - name: Tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja meson
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: llvm-install
+          key: llvm-${{ matrix.host }}-${{ needs.setup.outputs.llvm_rev }}-${{ hashFiles('scripts/build-llvm.sh') }}
+          fail-on-cache-miss: true
+      - name: Sources
+        run: |
+          # Of LLVM, only what the C library and libunwind.a are built from.
+          LLVM_PATHS="compiler-rt/lib/builtins libunwind llvm/LICENSE.TXT lld/LICENSE.TXT compiler-rt/LICENSE.TXT" \
+            sh scripts/fetch-sources.sh src
+      - name: Build the toolchain
+        run: sh scripts/build-toolchain.sh --src src --llvm llvm-install --out toolchain
+      - name: Build a program with it
+        run: sh scripts/test-toolchain.sh toolchain test-work
+      - name: Package
+        run: |
+          python3 scripts/package.py components --toolchain toolchain --out dist
+          cat toolchain/share/doc/classic-mac/BUILD-INFO.txt
+          df -h .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.host }}
+          path: dist
+          compression-level: 0
+          retention-days: 14
+
+  # What a user does: install with rustup from a dist server, and from the one-folder download,
+  # on a machine that has built nothing.
+  test:
+    name: Install and use (${{ matrix.host }})
+    needs: [setup, toolchain]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { host: x86_64-unknown-linux-gnu, os: ubuntu-24.04 }
+          - { host: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm }
+          - { host: aarch64-apple-darwin, os: macos-15 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Install with rustup from a local dist server
+        run: |
+          python3 scripts/package.py manifest --dist dist --base-url http://127.0.0.1:8765/files \
+            --date ${{ needs.setup.outputs.date }} --out server
+          ln -s "$PWD/dist" server/files
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory server >/dev/null 2>&1 &
+          sleep 2
+          export RUSTUP_HOME="$RUNNER_TEMP/rustup" RUSTUP_DIST_SERVER=http://127.0.0.1:8765
+          rustup toolchain install nightly --profile minimal \
+            --target powerpc-apple-macos9 --target m68k-apple-macos
+          rustup +nightly component list --installed
+          cargo +nightly -vV
+          sh scripts/test-toolchain.sh +nightly "$RUNNER_TEMP/work-rustup"
+      - name: Install the one-folder download
+        run: |
+          export RUSTUP_HOME="$RUNNER_TEMP/rustup-link"
+          mkdir -p "$RUNNER_TEMP/unpacked"
+          tar -xJf dist/rust-classic-mac-nightly-${{ matrix.host }}.tar.xz -C "$RUNNER_TEMP/unpacked"
+          rustup toolchain link classic-mac "$RUNNER_TEMP/unpacked/rust-classic-mac-nightly-${{ matrix.host }}"
+          sh scripts/test-toolchain.sh +classic-mac "$RUNNER_TEMP/work-link"
+
+  publish:
+    name: Publish
+    if: inputs.publish
+    needs: [setup, test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DATE: ${{ needs.setup.outputs.date }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Release
+        run: |
+          tag=nightly-$DATE
+          python3 scripts/package.py manifest --dist dist --date "$DATE" --out channel \
+            --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
+          {
+            echo "Rust for classic Mac OS: \`powerpc-apple-macos9\` and \`m68k-apple-macos\`."
+            echo
+            echo "\`$(python3 -c 'import json,glob; print(json.load(open(sorted(glob.glob("dist/*.json"))[0]))["version"])')\`"
+            echo
+            echo "See the [README](https://github.com/$GITHUB_REPOSITORY#readme) for how to install it."
+            echo
+            echo "Built from:"
+            echo
+            echo '```'
+            grep -v '^#' sources.env | grep .
+            echo "rust-classic-mac-toolchain $GITHUB_SHA"
+            echo '```'
+          } > notes.md
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release delete "$tag" --yes --cleanup-tag
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes-file notes.md --latest \
+            $(sed 's#^#dist/#' channel/release-files.txt)
+      - name: Update the rustup channel (the dist branch)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch --depth 1 origin dist; then
+            git worktree add channel-branch FETCH_HEAD
+          else
+            git worktree add --detach channel-branch
+            git -C channel-branch checkout --orphan dist
+            git -C channel-branch rm -rfq .
+          fi
+          cp -R channel/dist channel-branch/
+          git -C channel-branch add dist
+          git -C channel-branch commit -m "nightly-$DATE"
+          git -C channel-branch push origin HEAD:dist

@@ -1,0 +1,137 @@
+# rust-classic-mac-toolchain
+
+Rust for classic Mac OS, as a toolchain you download: `rustc`, `cargo` and the standard library
+for
+
+| Target | Machines | Output |
+|---|---|---|
+| `powerpc-apple-macos9` | Power Macintosh, System 7.1.2 to Mac OS 9 | a PEF application |
+| `m68k-apple-macos` | 68k Macintosh, System 1 to Mac OS 8.1 | a `CODE` application |
+
+for these hosts: macOS on Apple silicon (`aarch64-apple-darwin`), Linux on x86-64
+(`x86_64-unknown-linux-gnu`) and Linux on ARM (`aarch64-unknown-linux-gnu`, glibc 2.35 or later
+for both).
+
+This repository holds no compiler source. It names one commit of each source repository
+(`sources.env`), builds them into a toolchain (`scripts/`), and publishes the result
+(`.github/workflows/toolchain.yml`).
+
+## Install
+
+You need [rustup](https://rustup.rs) and Python 3.9 or later (the linker driver is a Python
+script; the linkers themselves are native).
+
+### As the toolchain `classic-mac`
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kirkbrauer/rust-classic-mac-toolchain/main/install.sh | sh
+```
+
+This downloads the latest release for your machine, unpacks it under
+`~/.local/share/rust-classic-mac` and links it into rustup. Run it again to update.
+
+```bash
+cargo new hello && cd hello
+cargo +classic-mac build --release --target powerpc-apple-macos9
+cargo +classic-mac build --release --target m68k-apple-macos
+```
+
+### From a rustup dist server
+
+The `dist` branch of this repository is a rustup dist server with one channel, `nightly`:
+
+```bash
+export RUSTUP_DIST_SERVER=https://raw.githubusercontent.com/kirkbrauer/rust-classic-mac-toolchain/dist
+rustup toolchain install nightly-2026-12-16 --profile minimal \
+    --target powerpc-apple-macos9 --target m68k-apple-macos
+```
+
+(with the date of a [release](https://github.com/kirkbrauer/rust-classic-mac-toolchain/releases)).
+`rustup target add`, `rustup update` and a `rust-toolchain.toml` work as for any toolchain, as
+long as `RUSTUP_DIST_SERVER` is set whenever rustup downloads.
+
+rustup has no way to give a channel of another server a name of its own, so the toolchain is
+installed under the name that Rust's own nightly of that date would have
+(`nightly-2026-12-16-aarch64-apple-darwin`), and plain `nightly` would take the place of Rust's
+nightly. Install a dated toolchain, in a shell where the variable is set only for that command,
+or use the `classic-mac` install above, which has no such clash.
+
+## What a build gives you
+
+```
+target/powerpc-apple-macos9/release/hello        the application, with its resource fork where
+                                                 the file system has one (macOS)
+target/powerpc-apple-macos9/release/hello.bin    the same as MacBinary: copy this one to a Mac
+                                                 or an emulator (it survives any file system)
+```
+
+Programs use the standard library as on any target (`println!`, `std::fs`, `std::thread`,
+`std::net`), or `#![no_std]` with the Toolbox bindings of
+[mac-toolbox-rs](https://github.com/kirkbrauer/mac-toolbox-rs). The targets' default is
+`panic = "abort"`.
+
+Options for the linker go through rustc, for example in `.cargo/config.toml`:
+
+```toml
+[target.powerpc-apple-macos9]
+rustflags = ["-C", "link-arg=--mac-creator=HELO", "-C", "link-arg=--mac-size=4096"]
+```
+
+`--mac-name`, `--mac-creator`, `--mac-type`, `--mac-size` (the memory partition, in KiB),
+`--mac-min-size`, `--mac-stack` and `--mac-stack-paint`; `linker/mac_link.py` describes them.
+
+## What is in the toolchain
+
+```
+bin/rustc, rustdoc, cargo            Rust with the classic Mac OS targets, LLVM linked in
+lib/rustlib/<host>/bin/pef-ld        rustc's linker for PowerPC and
+lib/rustlib/<host>/bin/code-ld       for 68k: the driver mac-link/mac_link.py, which adds the
+                                     start code, the C library and the program's resources and
+                                     links with lld (mac-link/lld: LLVM's lld with a PEF and a
+                                     CODE-resource linker)
+lib/rustlib/<target>/lib             the standard library
+lib/rustlib/<target>/lib/self-contained
+                                     the C library the standard library runs over (picolibc
+                                     and the clang-retro Mac SDK's Mac layer), libunwind.a,
+                                     the C headers and the 68k start code
+share/doc/classic-mac                BUILD-INFO.txt (the commits it was built from) and licences
+```
+
+## Sources
+
+| | Repository | What it adds |
+|---|---|---|
+| Rust | [kirkbrauer/rust-classic-mac](https://github.com/kirkbrauer/rust-classic-mac) | the targets, `extern "pascal"`, the standard library's port |
+| libc crate | [kirkbrauer/libc-classic-mac-aux](https://github.com/kirkbrauer/libc-classic-mac-aux) | a classic Mac OS module |
+| LLVM, clang, lld | [kirkbrauer/clang-retro-llvm](https://github.com/kirkbrauer/clang-retro-llvm), a fork of [clang-retro/llvm](https://github.com/clang-retro/llvm) | the native linkers `pef-ld` and `code-ld`, on clang-retro's 68k and PowerPC Mac targets |
+| Mac SDK | [kirkbrauer/clang-retro-mac-sdk](https://github.com/kirkbrauer/clang-retro-mac-sdk), a fork of [clang-retro/mac-sdk](https://github.com/clang-retro/mac-sdk) | C library changes the standard library needs |
+| picolibc | [clang-retro/picolibc](https://github.com/clang-retro/picolibc) | |
+
+`linker/mac_link.py` is a copy of `tools/mac_link.py` of mac-toolbox-rs. `patches/` holds two
+small changes applied to copies of the SDK and of LLVM's libunwind while the C library is built.
+
+## Building it yourself
+
+```bash
+sh scripts/fetch-sources.sh src
+sh scripts/build-llvm.sh src/llvm llvm-build llvm-install        # about an hour
+sh scripts/build-toolchain.sh --src src --llvm llvm-install --out toolchain
+sh scripts/test-toolchain.sh toolchain test-work
+rustup toolchain link classic-mac "$PWD/toolchain"
+```
+
+Needs git, Python 3, CMake, Ninja, Meson, curl and a C++ compiler. `scripts/package.py` makes
+the downloads and the rustup channel manifest from the result.
+
+## Releasing
+
+Run the **Toolchain** workflow (Actions, "Run workflow") with **publish** ticked. It builds
+LLVM for each host (kept in the cache per LLVM commit), builds and tests the three toolchains,
+creates the release `nightly-<date>` and updates the `dist` branch. To release newer sources,
+change the commits in `sources.env` first.
+
+## Licence
+
+The scripts and the linker driver in this repository: MIT or Apache-2.0, at your option. The
+toolchain itself holds software under several licences; `share/doc/classic-mac/licenses` in it
+lists them.

@@ -1,0 +1,7 @@
+build/
+dist/
+src/
+toolchain/
+llvm-build/
+llvm-install/
+__pycache__/

@@ -1,0 +1,10 @@
+#!/bin/sh
+# RUSTC_WRAPPER for the standard library build of build-toolchain.sh: adds the
+# --remap-path-prefix flags in CLASSIC_MAC_REMAP (space separated) to every rustc call, so that
+# the libraries name no folder of the build machine. The flags come in this way and not through
+# RUSTFLAGS because cargo hashes RUSTFLAGS into the libraries' file names.
+# As bootstrap's rustc shim does, panic_abort is always compiled with -C panic=abort.
+case " $* " in
+    *" --crate-name panic_abort "*) exec "$@" $CLASSIC_MAC_REMAP -Cpanic=abort ;;
+esac
+exec "$@" $CLASSIC_MAC_REMAP
