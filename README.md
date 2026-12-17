@@ -42,7 +42,7 @@ The `dist` branch of this repository is a rustup dist server with one channel, `
 
 ```bash
 export RUSTUP_DIST_SERVER=https://raw.githubusercontent.com/kirkbrauer/rust-classic-mac-toolchain/dist
-rustup toolchain install nightly-2026-12-16 --profile minimal \
+rustup toolchain install nightly-2026-12-16 --profile minimal --no-self-update \
     --target powerpc-apple-macos9 --target m68k-apple-macos
 ```
 

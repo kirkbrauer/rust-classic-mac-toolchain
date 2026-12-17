@@ -67,6 +67,19 @@ def add_bytes(tar, name, data, mode=0o644):
     tar.addfile(info, io.BytesIO(data))
 
 
+def add_dirs(tar, name, seen):
+    """Entries for the folders above `name` (rustup warns when a file's folder has none)."""
+    parts = name.split("/")[:-1]
+    for i in range(1, len(parts) + 1):
+        folder = "/".join(parts[:i])
+        if folder not in seen:
+            seen.add(folder)
+            info = tarfile.TarInfo(folder)
+            info.type = tarfile.DIRTYPE
+            info.mode = 0o755
+            tar.addfile(info)
+
+
 def add_file(tar, path, name):
     info = tar.gettarinfo(path, name)
     info.uid = info.gid = 0
@@ -82,11 +95,15 @@ def write_component(dist, toolchain, package, target, component, files):
     top = f"{package}-nightly-{target}"
     path = os.path.join(dist, top + ".tar.xz")
     with tarfile.open(path, "w:xz") as tar:
+        seen = set()
+        add_dirs(tar, f"{top}/x", seen)
         add_bytes(tar, f"{top}/rust-installer-version", b"3\n")
         add_bytes(tar, f"{top}/components", (component + "\n").encode())
+        add_dirs(tar, f"{top}/{component}/x", seen)
         add_bytes(tar, f"{top}/{component}/manifest.in",
                   "".join(f"file:{f}\n" for f in files).encode())
         for f in files:
+            add_dirs(tar, f"{top}/{component}/{f}", seen)
             add_file(tar, os.path.join(toolchain, f), f"{top}/{component}/{f}")
     return os.path.basename(path)
 
@@ -126,7 +143,9 @@ def components(args):
     top = f"rust-classic-mac-nightly-{host}"
     path = os.path.join(args.out, top + ".tar.xz")
     with tarfile.open(path, "w:xz") as tar:
+        seen = set()
         for f in files_under(tc):
+            add_dirs(tar, f"{top}/{f}", seen)
             add_file(tar, os.path.join(tc, f), f"{top}/{f}")
     record("toolchain", os.path.basename(path))
 

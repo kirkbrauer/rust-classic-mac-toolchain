@@ -347,10 +347,9 @@ for t in $TARGETS; do
         "$out/bin/cargo" build --locked --release --target "$t" \
             -p sysroot --no-default-features --features compiler-builtins-mem
     )
-    for f in "$work/std-$t/$t/release/deps"/lib*.rlib; do
-        case $(basename "$f") in libsysroot-*) continue ;; esac
-        cp "$f" "$out/lib/rustlib/$t/lib/"
-    done
+    # (cargo keeps them in deps/, or with its newer layout in build/<package>/<hash>/out/)
+    find "$work/std-$t/$t/release" -name 'lib*-*.rlib' ! -name 'libsysroot-*' \
+        -exec cp {} "$out/lib/rustlib/$t/lib/" \;
 done
 
 # ---------------------------------------------------------------- 6. notes and licences
