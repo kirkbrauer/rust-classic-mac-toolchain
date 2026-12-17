@@ -121,6 +121,11 @@ jobs:
       - name: Package
         run: |
           python3 scripts/package.py components --toolchain toolchain --out dist
+          # The classic targets' std is published once, from x86_64 Linux (the manifest's choice);
+          # the other hosts' copies have the same name and would replace it when the files meet.
+          if [ "${{ matrix.host }}" != x86_64-unknown-linux-gnu ]; then
+            rm dist/rust-std-nightly-powerpc-apple-macos9.tar.xz dist/rust-std-nightly-m68k-apple-macos.tar.xz
+          fi
           cat toolchain/share/doc/classic-mac/BUILD-INFO.txt
           df -h .
       - uses: actions/upload-artifact@v4

@@ -226,6 +226,12 @@ def manifest(args):
     for h in order:
         keep |= {hosts[h]["files"][k]["file"] for k in ("rustc", "cargo", "toolchain")}
     keep |= {item["file"] for item in std.values()}
+    wanted = {i["file"]: i["sha256"] for h in order for i in hosts[h]["files"].values()
+              if i["file"] in keep and (h == order[0] or i["file"] not in
+                                        {j["file"] for j in hosts[order[0]]["files"].values()})}
+    for name, digest in sorted(wanted.items()):
+        if sha256(os.path.join(args.dist, name)) != digest:
+            sys.exit(f"{name} in {args.dist} is not the file its host's .json describes")
     with open(os.path.join(args.out, "release-files.txt"), "w") as f:
         f.write("".join(name + "\n" for name in sorted(keep)))
     print(f"{version}, {args.date}: {', '.join(order)}", file=sys.stderr)
