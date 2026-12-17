@@ -7,7 +7,7 @@ version = "1.102.0-nightly (df95d9b0b 2026-12-16)"
 [pkg.rust.target.x86_64-unknown-linux-gnu]
 available = true
 xz_url = "https://github.com/kirkbrauer/rust-classic-mac-toolchain/releases/download/nightly-2026-12-17/rust-classic-mac-nightly-x86_64-unknown-linux-gnu.tar.xz"
-xz_hash = "bcf8acb911a7a8c41655d9d631fb3c23c081e80e442e751c79a2b4e98c4fbc67"
+xz_hash = "fbbc59a0c1ed1ad0e9466abc3873000a69e40010e80ac0381100c2f4283ab5c2"
 
 [[pkg.rust.target.x86_64-unknown-linux-gnu.components]]
 pkg = "rustc"
@@ -40,7 +40,7 @@ target = "m68k-apple-macos"
 [pkg.rust.target.aarch64-unknown-linux-gnu]
 available = true
 xz_url = "https://github.com/kirkbrauer/rust-classic-mac-toolchain/releases/download/nightly-2026-12-17/rust-classic-mac-nightly-aarch64-unknown-linux-gnu.tar.xz"
-xz_hash = "0ec0b8ebd5f9b0dc1b1e44c3e4991e4c3d2163154a051c38e628dc391ae0d3e8"
+xz_hash = "7f9ab346a5272741d4924cbb4702062d99d979b73ad74569767a354b0fe8ffcf"
 
 [[pkg.rust.target.aarch64-unknown-linux-gnu.components]]
 pkg = "rustc"
@@ -73,7 +73,7 @@ target = "m68k-apple-macos"
 [pkg.rust.target.aarch64-apple-darwin]
 available = true
 xz_url = "https://github.com/kirkbrauer/rust-classic-mac-toolchain/releases/download/nightly-2026-12-17/rust-classic-mac-nightly-aarch64-apple-darwin.tar.xz"
-xz_hash = "51627b9582b43a70f8f49caeed91989d7f7bbf7e06432b8bd9137fa79d200b4d"
+xz_hash = "fb5763a8e2a82933485f6b3f853d0a37ecaa3546af1c55b5cdbad40b338cdf3b"
 
 [[pkg.rust.target.aarch64-apple-darwin.components]]
 pkg = "rustc"
@@ -109,17 +109,17 @@ version = "1.102.0-nightly (df95d9b0b 2026-12-16)"
 [pkg.rustc.target.x86_64-unknown-linux-gnu]
 available = true
 xz_url = "https://github.com/kirkbrauer/rust-classic-mac-toolchain/releases/download/nightly-2026-12-17/rustc-nightly-x86_64-unknown-linux-gnu.tar.xz"
-xz_hash = "95f78918df7be6e554003f0f8e6f45b03affe6e0be57da532aeae98edd5380ab"
+xz_hash = "89d549784705f1410bca7d9eb440f491cc7a209dd0fd5faa2ac1107fc555b0e4"
 
 [pkg.rustc.target.aarch64-unknown-linux-gnu]
 available = true
 xz_url = "https://github.com/kirkbrauer/rust-classic-mac-toolchain/releases/download/nightly-2026-12-17/rustc-nightly-aarch64-unknown-linux-gnu.tar.xz"
-xz_hash = "475e18e86deabe4d605a42ea9744e83452169cfa3a572c10fddde1f78b09493c"
+xz_hash = "9379ba6110ebcc54d557508e031eb637cf3f373317f63a861b0b786ab6e2b71e"
 
 [pkg.rustc.target.aarch64-apple-darwin]
 available = true
 xz_url = "https://github.com/kirkbrauer/rust-classic-mac-toolchain/releases/download/nightly-2026-12-17/rustc-nightly-aarch64-apple-darwin.tar.xz"
-xz_hash = "030a5b8c441a8a4dd0a29a18668c82c2715e1d7d28222b42f8d87dff160f6043"
+xz_hash = "eea6875ebf0d29dc95d804280b57599b3b96284f61bad1f22d69030f6e69b717"
 
 [pkg.cargo]
 version = "1.101.0-beta.1 (111443f3d 2026-11-05)"
