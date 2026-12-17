@@ -18,8 +18,7 @@ This repository holds no compiler source. It names one commit of each source rep
 
 ## Install
 
-You need [rustup](https://rustup.rs) and Python 3.9 or later (the linker driver is a Python
-script; the linkers themselves are native).
+You need [rustup](https://rustup.rs); nothing else.
 
 ### As the toolchain `classic-mac`
 
@@ -78,16 +77,17 @@ rustflags = ["-C", "link-arg=--mac-creator=HELO", "-C", "link-arg=--mac-size=409
 ```
 
 `--mac-name`, `--mac-creator`, `--mac-type`, `--mac-size` (the memory partition, in KiB),
-`--mac-min-size`, `--mac-stack` and `--mac-stack-paint`; `linker/mac_link.py` describes them.
+`--mac-min-size`, `--mac-stack` and `--mac-stack-paint`; `linker/src/main.rs` describes them
+and the environment variables that do the same for a whole build.
 
 ## What is in the toolchain
 
 ```
 bin/rustc, rustdoc, cargo            Rust with the classic Mac OS targets, LLVM linked in
 lib/rustlib/<host>/bin/pef-ld        rustc's linker for PowerPC and
-lib/rustlib/<host>/bin/code-ld       for 68k: the driver mac-link/mac_link.py, which adds the
-                                     start code, the C library and the program's resources and
-                                     links with lld (mac-link/lld: LLVM's lld with a PEF and a
+lib/rustlib/<host>/bin/code-ld       for 68k: the driver of linker/, which adds the start code,
+                                     the C library and the program's resources and links with
+                                     lld (mac-link/lld: LLVM's lld with a PEF and a
                                      CODE-resource linker)
 lib/rustlib/<target>/lib             the standard library
 lib/rustlib/<target>/lib/self-contained
@@ -107,7 +107,8 @@ share/doc/classic-mac                BUILD-INFO.txt (the commits it was built fr
 | Mac SDK | [kirkbrauer/clang-retro-mac-sdk](https://github.com/kirkbrauer/clang-retro-mac-sdk), a fork of [clang-retro/mac-sdk](https://github.com/clang-retro/mac-sdk) | C library changes the standard library needs |
 | picolibc | [clang-retro/picolibc](https://github.com/clang-retro/picolibc) | |
 
-`linker/mac_link.py` is a copy of `tools/mac_link.py` of mac-toolbox-rs. `patches/` holds two
+`linker/` is the linker driver, a Rust port of `tools/mac_link.py` of mac-toolbox-rs (which
+also links from a source tree of the SDK and for A/UX). `patches/` holds two
 small changes applied to copies of the SDK and of LLVM's libunwind while the C library is built.
 
 ## Building it yourself

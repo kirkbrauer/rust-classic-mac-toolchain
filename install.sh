@@ -20,7 +20,7 @@ case "$(uname -s)-$(uname -m)" in
     Linux-aarch64 | Linux-arm64) host=aarch64-unknown-linux-gnu ;;
     *) echo "install.sh: no toolchain is published for $(uname -sm)" >&2; exit 1 ;;
 esac
-for t in curl tar rustup python3; do
+for t in curl tar rustup; do
     command -v $t >/dev/null || { echo "install.sh: $t is needed and was not found" >&2; exit 1; }
 done
 name=${CLASSIC_MAC_TOOLCHAIN:-classic-mac}

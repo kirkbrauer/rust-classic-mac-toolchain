@@ -20,9 +20,9 @@
 #   libexec/                      rust-analyzer's proc-macro server
 #   lib/rustlib/<host>/lib        the host's standard library (build scripts and proc macros)
 #   lib/rustlib/<host>/bin/pef-ld, code-ld
-#                                 the linkers the targets name. Each runs mac-link/mac_link.py,
-#                                 which adds the start code, the C library and the resources and
-#                                 links with lld (mac-link/lld, as pef-ld or code-ld)
+#                                 the linkers the targets name: the driver of linker/ (one
+#                                 program under two names), which adds the start code, the C
+#                                 library and the resources and links with lld (mac-link/lld)
 #   lib/rustlib/<target>/lib      std, core, alloc and their dependencies (panic=abort)
 #   lib/rustlib/<target>/lib/self-contained
 #                                 the C library, libunwind.a, the C headers and, on 68k, the
@@ -156,7 +156,7 @@ done
 cp "$STAGE1/libexec/rust-analyzer-proc-macro-srv" "$out/libexec/"
 cp -R "$STAGE1/lib/rustlib/$HOST/lib" "$out/lib/rustlib/$HOST/lib"
 bin=$out/lib/rustlib/$HOST/bin
-mkdir -p "$bin/mac-link/sdk"
+mkdir -p "$bin/mac-link"
 # rustc strips host programs (build scripts, proc macros) with rust-objcopy from this folder.
 cp "$llvm/bin/llvm-objcopy" "$bin/rust-objcopy"
 "$out/bin/rustc" -vV
@@ -164,41 +164,28 @@ cp "$llvm/bin/llvm-objcopy" "$bin/rust-objcopy"
 
 # ---------------------------------------------------------------- 3. the linkers
 say "linkers"
-cp "$here/linker/mac_link.py" "$bin/mac-link/"
-for f in peflink.py codelink.py archive.py macres.py imports.json; do
-    cp "$src/sdk/tools/link/$f" "$bin/mac-link/sdk/"
-done
+# The driver, built with the compiler it goes with. rustc puts this folder first on the PATH it
+# links with, and the targets name pef-ld and code-ld.
+RUSTC="$out/bin/rustc" CARGO_TARGET_DIR="$work/mac-link" \
+    RUSTFLAGS="--remap-path-prefix=$here/linker=/mac-link" \
+    "$out/bin/cargo" build --locked --release --manifest-path "$here/linker/Cargo.toml"
+cp "$work/mac-link/release/mac-link" "$bin/pef-ld"
+cp "$work/mac-link/release/mac-link" "$bin/code-ld"
+cp "$src/sdk/tools/link/imports.json" "$bin/mac-link/"
 cp "$llvm/bin/lld" "$bin/mac-link/lld"
 "$llvm/bin/llvm-strip" -x "$bin/mac-link/lld" "$bin/rust-objcopy" 2>/dev/null || true
-for pair in pef-ld:pef:ppc:MAC_PEF_LD code-ld:maccode:68k:MAC_CODE_LD; do
-    name=${pair%%:*}; rest=${pair#*:}; flavor=${rest%%:*}; rest=${rest#*:}; cpu=${rest%%:*}; var=${rest#*:}
-    cat > "$bin/mac-link/$name" <<EOF
-#!/bin/sh
-# lld as the classic Mac OS linker $name.
-exec "\${0%/*}/lld" -flavor $flavor "\$@"
-EOF
-    cat > "$bin/$name" <<EOF
-#!/bin/sh
-# rustc's linker for classic Mac OS ($cpu), named in the target. rustc puts this folder first on
-# the PATH it links with. The driver (Python 3.9 or later) adds the start code, the C library
-# and the program's resources, and links with lld's $name beside it.
-d=\${0%/*}/mac-link
-: "\${$var:=\$d/$name}"
-export $var
-exec python3 -I "\$d/mac_link.py" $cpu "\$@"
-EOF
-    chmod +x "$bin/$name" "$bin/mac-link/$name"
-done
 if [ $dylib = dylib ]; then
-    for f in "$bin/mac-link/lld" "$bin/rust-objcopy"; do codesign -f -s - "$f" 2>/dev/null; done
+    for f in "$bin/mac-link/lld" "$bin/rust-objcopy" "$bin/pef-ld" "$bin/code-ld"; do codesign -f -s - "$f" 2>/dev/null; done
     if otool -L "$out/bin/rustc" "$out/bin/rustdoc" "$out"/lib/*.dylib "$bin/mac-link/lld" |
             grep -E '^\s+/(opt|usr/local|Users|home)/'; then
         echo "a program of the toolchain loads a library from outside the system (above)" >&2
         exit 1
     fi
 fi
-"$bin/mac-link/pef-ld" --version
-"$bin/mac-link/code-ld" --version
+"$bin/mac-link/lld" -flavor pef --version
+"$bin/mac-link/lld" -flavor maccode --version
+"$bin/pef-ld" --version
+"$bin/code-ld" --version
 
 # ---------------------------------------------------------------- 4. the C library
 # The SDK's own runtime/build.sh and runtime/build-libc.sh build it, from a copy of the SDK with
@@ -380,10 +367,10 @@ bin/rustc, bin/rustdoc, bin/cargo, lib/, libexec/, lib/rustlib/*/lib/*.rlib
     MIT or Apache-2.0, listed in rust-COPYRIGHT.
 lib/rustlib/*/bin/mac-link/lld, lib/rustlib/*/bin/rust-objcopy
     LLVM's lld and llvm-objcopy: llvm-LICENSE.TXT, lld-LICENSE.TXT
-lib/rustlib/*/bin/pef-ld, code-ld, mac-link/mac_link.py
-    The linker driver, from mac-toolbox-rs and this toolchain's repository: MIT or Apache-2.0
-    (rust-classic-mac-toolchain-LICENSE-*)
-lib/rustlib/*/bin/mac-link/sdk/, lib/rustlib/m68k-*/lib/self-contained/start*.o,
+lib/rustlib/*/bin/pef-ld, code-ld
+    The linker driver, from this toolchain's repository: MIT or Apache-2.0
+    (rust-classic-mac-toolchain-LICENSE-*), with Rust's standard library linked in
+lib/rustlib/*/bin/mac-link/imports.json, lib/rustlib/m68k-*/lib/self-contained/start*.o,
 the Mac layer in libmacos.a and libmacconsole.a
     clang-retro Mac SDK: clang-retro-mac-sdk-LICENSE (Apache-2.0 WITH LLVM-exception),
     clang-retro-mac-sdk-license.md. imports.json lists the names that Apple's Mac OS shared

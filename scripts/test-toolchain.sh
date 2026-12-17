@@ -44,9 +44,12 @@ fn main() {
     println!("{}", env!("HELLO_FROM_BUILD_SCRIPT"));
 }
 EOF
-for t in powerpc-apple-macos9 m68k-apple-macos; do
-    echo "== cargo build --release --target $t" >&2
-    cargo build --release --target $t
+# The last one is fat LTO, where std is inside the program's one object (the standard library
+# for 68k carries bitcode for it).
+for build in powerpc-apple-macos9:off m68k-apple-macos:off m68k-apple-macos:fat; do
+    t=${build%:*}
+    echo "== cargo build --release --target $t (lto ${build#*:})" >&2
+    CARGO_PROFILE_RELEASE_LTO=${build#*:} cargo build --release --target $t
     python3 - "target/$t/release/hello.bin" $t <<'PY'
 import struct, sys
 path, target = sys.argv[1:]
